@@ -1,0 +1,491 @@
+[
+  {
+    "id": "1.1",
+    "phase": 1,
+    "step": 1,
+    "category": "infrastructure",
+    "title": "Docker Compose with NATS JetStream",
+    "spec": "docs/phase-1-foundation.md",
+    "description": "docker-compose.yml with official nats:latest image, JetStream enabled (-js), ports 4222 + 8222 exposed, health check on /healthz",
+    "verify": [
+      "docker compose up nats exits without errors",
+      "curl -sf http://localhost:8222/healthz returns {\"status\":\"ok\"}",
+      "curl -sf http://localhost:8222/jsz returns JSON with \"config\" key",
+      "curl -sf http://localhost:8222/jsz?streams=1 returns num_streams: 0"
+    ],
+    "tests": "Manual acceptance only — no automated tests for this step",
+    "passes": false
+  },
+  {
+    "id": "1.2",
+    "phase": 1,
+    "step": 2,
+    "category": "infrastructure",
+    "title": "Rust Project Scaffold",
+    "spec": "docs/phase-1-foundation.md",
+    "description": "server/Cargo.toml binary crate with axum, tokio (full), async-nats, serde/serde_json, tracing/tracing-subscriber, tower-http (cors+trace), uuid (v4+serde). server/src/main.rs prints 'starting' and exits.",
+    "verify": [
+      "cargo build in server/ completes with zero errors and zero warnings",
+      "cargo clippy -- -D warnings passes",
+      "running the binary prints 'starting' and exits cleanly"
+    ],
+    "tests": "cargo test passes (zero tests, zero failures)",
+    "passes": false
+  },
+  {
+    "id": "1.3",
+    "phase": 1,
+    "step": 3,
+    "category": "server",
+    "title": "Health Check Endpoint",
+    "spec": "docs/phase-1-foundation.md",
+    "description": "GET /health returns 200 JSON {\"status\":\"ok\"}. Binds 0.0.0.0:3000 (PORT env, default 3000). INFO log on startup. Any other path → 404.",
+    "verify": [
+      "curl -sf http://localhost:3000/health returns HTTP 200 with body {\"status\":\"ok\"}",
+      "server logs include startup line with port",
+      "any other path returns HTTP 404"
+    ],
+    "tests": "test_health_returns_200, test_unknown_path_returns_404",
+    "passes": false
+  },
+  {
+    "id": "1.4",
+    "phase": 1,
+    "step": 4,
+    "category": "server",
+    "title": "WebSocket Upgrade & Raw Frame Logger",
+    "spec": "docs/phase-1-foundation.md",
+    "description": "GET / upgrades to WebSocket. Validates storeId and transport=ws query params (400 if missing/wrong). Logs every incoming text/binary frame. Handles WS-level Ping with Pong.",
+    "verify": [
+      "websocat ws://localhost:3000?storeId=test&transport=ws opens without immediate close",
+      "sending text triggers ws_frame_received log with storeId=test",
+      "GET /?transport=http returns 400",
+      "GET / with no storeId returns 400",
+      "GET / with no transport returns 400"
+    ],
+    "tests": "test_ws_upgrade_succeeds, test_ws_missing_store_id_returns_400, test_ws_wrong_transport_returns_400, test_ws_missing_transport_returns_400, test_ws_echo_frame_logged",
+    "passes": false
+  },
+  {
+    "id": "1.5",
+    "phase": 1,
+    "step": 5,
+    "category": "infrastructure",
+    "title": "Docker Compose Full Stack",
+    "spec": "docs/phase-1-foundation.md",
+    "description": "Add server service to docker-compose.yml. Multi-stage Dockerfile (builder: rust:latest, runtime: debian:bookworm-slim). Server depends on nats healthy. .env.example with PORT, NATS_URL, JWT_SECRET.",
+    "verify": [
+      "docker compose up --build -d starts both containers without errors",
+      "docker compose ps shows both nats and server as healthy",
+      "curl -sf http://localhost:3000/health returns {\"status\":\"ok\"} from host",
+      "docker compose logs server contains server listening on 0.0.0.0:3000",
+      "docker compose down cleanly stops and removes containers"
+    ],
+    "tests": "Manual smoke test — see phase-1-foundation.md Definition of Done",
+    "passes": false
+  },
+  {
+    "id": "2.1",
+    "phase": 2,
+    "step": 1,
+    "category": "protocol",
+    "title": "Wire-Format Serde Structs (proto.rs)",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Create server/src/proto.rs with all RPC envelope types: RpcEnvelope, LiveStoreEvent, EffectOption<T>, BackendId, PushPayload, PullPayload, PullResponsePayload, PageInfo, ServerEnvelope, RpcSuccess/Failure. All serde round-trips verified against Phase 1 fixtures.",
+    "verify": [
+      "cargo test passes all serde round-trip tests",
+      "all struct field names match JSON keys exactly",
+      "all three Phase 1 fixture files deserialise without errors"
+    ],
+    "tests": "test_push_request_roundtrip, test_pull_request_fresh_roundtrip, test_pull_request_cursor_roundtrip, test_live_store_event_fields, test_effect_option_none_deserialise, test_effect_option_some_deserialise, test_page_info_no_more, test_page_info_more_known, test_push_ack_serialise, test_rpc_success_serialise, test_rpc_failure_serialise",
+    "passes": false
+  },
+  {
+    "id": "2.2",
+    "phase": 2,
+    "step": 2,
+    "category": "protocol",
+    "title": "Ping / Pong Keepalive",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Respond to Effect-RPC {\"_tag\":\"Ping\"} with {\"_tag\":\"Pong\"} (application-level, distinct from WS protocol Ping/Pong). Log rpc_ping_received and rpc_pong_sent.",
+    "verify": [
+      "LiveStore client isConnected becomes true within 15 seconds",
+      "server logs include rpc_ping_received and rpc_pong_sent"
+    ],
+    "tests": "test_ping_pong_exchange",
+    "passes": false
+  },
+  {
+    "id": "2.3",
+    "phase": 2,
+    "step": 3,
+    "category": "protocol",
+    "title": "Stub Push Handler",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Create server/src/rpc/push.rs. Parse SyncWsRpc.Push requests, return PushAck success response. Log push_received with storeId and batch_len.",
+    "verify": [
+      "LiveStore client can commit a mutation — devtools shows events in local log",
+      "server logs show push_received with correct storeId and batch_len",
+      "response frame is valid JSON matching RPC Success shape"
+    ],
+    "tests": "test_handle_push_returns_success_ack, test_handle_push_empty_batch, test_handle_push_multi_event_batch, test_push_stub_integration",
+    "passes": false
+  },
+  {
+    "id": "2.4",
+    "phase": 2,
+    "step": 4,
+    "category": "protocol",
+    "title": "Stub Pull Handler",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Create server/src/rpc/pull.rs. Parse SyncWsRpc.Pull, return empty PullResponse stream: one Chunk (batch=[], pageInfo=NoMore, static backendId) then End. Log pull_received.",
+    "verify": [
+      "LiveStore client opens store without errors — devtools shows synced",
+      "server sends exactly one Chunk and one End per Pull request",
+      "Chunk contains pageInfo._tag=NoMore and empty batch"
+    ],
+    "tests": "test_handle_pull_stub_returns_chunk_then_end, test_handle_pull_stub_with_cursor, test_handle_pull_stub_live_flag, test_pull_stub_integration",
+    "passes": false
+  },
+  {
+    "id": "2.5",
+    "phase": 2,
+    "step": 5,
+    "category": "protocol",
+    "title": "Interrupt Handling",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Handle {\"_tag\":\"Interrupt\"} frames gracefully: log rpc_interrupt_received, send no response, keep connection open.",
+    "verify": [
+      "sending Interrupt does not close connection",
+      "server logs show rpc_interrupt_received",
+      "no response frame is sent after Interrupt"
+    ],
+    "tests": "test_interrupt_does_not_crash",
+    "passes": false
+  },
+  {
+    "id": "2.6",
+    "phase": 2,
+    "step": 6,
+    "category": "protocol",
+    "title": "Unknown Message Handling",
+    "spec": "docs/phase-2-protocol-decoding.md",
+    "description": "Log ws_unknown_message at WARN level for unknown _tag or unparseable JSON. Do not close the connection.",
+    "verify": [
+      "sending {\"_tag\":\"Unknown\"} does not close connection",
+      "sending non-JSON text does not close connection",
+      "both produce a WARN log entry"
+    ],
+    "tests": "test_unknown_tag_does_not_close_connection, test_malformed_json_does_not_close_connection",
+    "passes": false
+  },
+  {
+    "id": "3.1",
+    "phase": 3,
+    "step": 1,
+    "category": "persistence",
+    "title": "NATS Client Initialisation",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "Create config.rs (PORT, NATS_URL, JWT_SECRET from env). Create nats.rs with connect() and get_or_create_backend_id() (NATS KV bucket SYNC_META). Inject into axum State.",
+    "verify": [
+      "server logs nats_connected and backend_id_loaded on startup",
+      "restarting server with same NATS reloads same backendId",
+      "if NATS unreachable, server exits with clear error (no panic)"
+    ],
+    "tests": "test_nats_connect_success, test_backend_id_stable_across_calls, test_backend_id_survives_reconnect, test_config_defaults, test_config_from_env",
+    "passes": false
+  },
+  {
+    "id": "3.2",
+    "phase": 3,
+    "step": 2,
+    "category": "persistence",
+    "title": "Stream Management (ensure_stream)",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "ensure_stream(js, store_id) creates EVENTS_<storeId> stream with subject events.<storeId>. Idempotent. Dots in storeId replaced with underscores in stream name.",
+    "verify": [
+      "ensure_stream for my-store creates EVENTS_my-store on subject events.my-store",
+      "calling again for same storeId does not error",
+      "storeId a.b produces stream EVENTS_a_b"
+    ],
+    "tests": "test_ensure_stream_creates_stream, test_ensure_stream_idempotent, test_ensure_stream_dot_in_store_id, test_ensure_stream_different_store_ids",
+    "passes": false
+  },
+  {
+    "id": "3.3",
+    "phase": 3,
+    "step": 3,
+    "category": "persistence",
+    "title": "Head Sequence Query (get_head_seq)",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "get_head_seq(js, store_id) returns current last sequence number from stream state. Returns 0 for empty stream.",
+    "verify": [
+      "returns 0 for freshly created stream",
+      "returns N after N events published",
+      "consistent if called multiple times with no writes between"
+    ],
+    "tests": "test_get_head_seq_empty_stream, test_get_head_seq_after_one_publish, test_get_head_seq_after_three_publishes",
+    "passes": false
+  },
+  {
+    "id": "3.4",
+    "phase": 3,
+    "step": 4,
+    "category": "persistence",
+    "title": "Push Handler with OCC (publish_events)",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "publish_events validates sequence continuity, publishes each event with Nats-Expected-Last-Subject-Sequence header. Returns PushError on OCC conflict, empty batch, or sequence gap. Updates rpc/push.rs to use real NATS.",
+    "verify": [
+      "publishing valid batch of 3 events (seqNum 1,2,3) to empty store succeeds",
+      "publishing with wrong seqNum returns InvalidPushError",
+      "concurrent race: exactly one winner, one OccConflict",
+      "empty batch returns InvalidPushError",
+      "sequence gap returns SequenceGap error"
+    ],
+    "tests": "test_publish_events_empty_store_single_event, test_publish_events_sequential_batch, test_publish_events_multi_event_batch, test_publish_events_occ_conflict, test_publish_events_concurrent_race, test_publish_events_empty_batch, test_publish_events_sequence_gap, test_push_rpc_returns_ack_on_success, test_push_rpc_returns_error_on_conflict",
+    "passes": false
+  },
+  {
+    "id": "3.5",
+    "phase": 3,
+    "step": 5,
+    "category": "persistence",
+    "title": "Pull Handler with JetStream Fetch",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "fetch_events(js, store_id, from_seq, max) uses ephemeral ordered consumer. Returns (events, has_more). Updates rpc/pull.rs to use real NATS fetch. Correct pageInfo pagination (NoMore vs MoreUnknown).",
+    "verify": [
+      "pulling from empty store returns batch=[] pageInfo=NoMore",
+      "after 5 events pushed, pull from seq 0 returns all 5 with NoMore",
+      "after 150 events pushed, pull from seq 0 returns 100 with MoreUnknown",
+      "event data byte-for-byte identical to what was pushed"
+    ],
+    "tests": "test_fetch_events_empty_store, test_fetch_events_all_fit, test_fetch_events_pagination, test_fetch_events_from_cursor, test_fetch_events_data_integrity, test_pull_rpc_empty_store, test_pull_rpc_after_push, test_pull_rpc_cursor_respected, test_pull_rpc_data_survives_server_restart",
+    "passes": false
+  },
+  {
+    "id": "3.6",
+    "phase": 3,
+    "step": 6,
+    "category": "persistence",
+    "title": "backendId Change Detection",
+    "spec": "docs/phase-3-nats-persistence.md",
+    "description": "Push with stale backendId (Some(id) where id != server backendId) → InvalidPushError with 'backend ID mismatch'. Push with None backendId → success. Pull response always includes current backendId.",
+    "verify": [
+      "pushing with correct backendId succeeds",
+      "pushing with stale backendId returns Failure with backend ID mismatch message",
+      "pushing with backendId=None succeeds",
+      "pull Chunk always includes current backendId"
+    ],
+    "tests": "test_push_correct_backend_id_succeeds, test_push_stale_backend_id_rejected, test_push_none_backend_id_succeeds, test_pull_response_includes_backend_id",
+    "passes": false
+  },
+  {
+    "id": "4.1",
+    "phase": 4,
+    "step": 1,
+    "category": "auth",
+    "title": "JWT Validation Logic",
+    "spec": "docs/phase-4-authentication.md",
+    "description": "Create server/src/auth.rs. validate_jwt(token, secret) verifies HS256 signature and expiry. Returns typed error variants: InvalidSignature, Expired, Malformed.",
+    "verify": [
+      "valid JWT with correct secret returns Ok",
+      "JWT signed with wrong secret returns InvalidSignature",
+      "expired JWT returns Expired",
+      "malformed string returns Malformed"
+    ],
+    "tests": "test_valid_jwt_passes, test_wrong_secret_rejected, test_expired_jwt_rejected, test_malformed_token_rejected",
+    "passes": false
+  },
+  {
+    "id": "4.2",
+    "phase": 4,
+    "step": 2,
+    "category": "auth",
+    "title": "Auth Gate on WebSocket Upgrade",
+    "spec": "docs/phase-4-authentication.md",
+    "description": "Parse payload query param (URI-decoded JSON), extract authToken, validate JWT before upgrading to WebSocket. Invalid/missing/expired token → HTTP 401 (not a WS upgrade).",
+    "verify": [
+      "valid JWT → WS upgrade succeeds",
+      "missing authToken → HTTP 401",
+      "invalid JWT → HTTP 401",
+      "expired JWT → HTTP 401",
+      "malformed payload JSON → HTTP 400"
+    ],
+    "tests": "test_valid_jwt_allows_upgrade, test_missing_auth_token_returns_401, test_invalid_jwt_returns_401, test_expired_jwt_returns_401, test_malformed_payload_returns_400",
+    "passes": false
+  },
+  {
+    "id": "4.3",
+    "phase": 4,
+    "step": 3,
+    "category": "auth",
+    "title": "JWT_SECRET Configuration",
+    "spec": "docs/phase-4-authentication.md",
+    "description": "Read JWT_SECRET from environment (default 'dev-secret-change-me'). Log a prominent WARNING on startup if default is used. Add to Config::from_env().",
+    "verify": [
+      "server reads JWT_SECRET from env",
+      "default value works for dev",
+      "startup log includes WARNING when default secret is active"
+    ],
+    "tests": "test_jwt_secret_from_env, test_jwt_secret_default_warning_logged",
+    "passes": false
+  },
+  {
+    "id": "4.4",
+    "phase": 4,
+    "step": 4,
+    "category": "auth",
+    "title": "End-to-End Auth Integration Tests",
+    "spec": "docs/phase-4-authentication.md",
+    "description": "Full stack tests: generate real JWTs with jwt-cli or jsonwebtoken crate, connect via WebSocket, verify auth gate works end-to-end with running server.",
+    "verify": [
+      "end-to-end: valid JWT allows full Push + Pull cycle",
+      "end-to-end: invalid JWT never reaches WS handler"
+    ],
+    "tests": "test_e2e_valid_jwt_full_sync, test_e2e_invalid_jwt_blocked",
+    "passes": false
+  },
+  {
+    "id": "5.1",
+    "phase": 5,
+    "step": 1,
+    "category": "client",
+    "title": "TypeScript Package Scaffold",
+    "spec": "docs/phase-5-typescript-client.md",
+    "description": "Create packages/client/package.json, tsconfig.json (strict: true, exactOptionalPropertyTypes, noUncheckedIndexedAccess), bun build config. Entry: src/index.ts. Output: dist/ ESM + .d.ts.",
+    "verify": [
+      "bun install in packages/client succeeds",
+      "bun run build produces dist/ with ESM output and type declarations",
+      "tsc --noEmit passes with zero errors"
+    ],
+    "tests": "bun test passes (zero tests initially — baseline)",
+    "passes": false
+  },
+  {
+    "id": "5.2",
+    "phase": 5,
+    "step": 2,
+    "category": "client",
+    "title": "makeNatsSync Implementation",
+    "spec": "docs/phase-5-typescript-client.md",
+    "description": "Implement makeNatsSync({ url, authToken }) in src/index.ts. Thin wrapper over @livestore/sync-cf that injects authToken into the payload query param. ~30 lines.",
+    "verify": [
+      "makeNatsSync returns a sync backend compatible with makeWorker",
+      "authToken function is called per-connection (not cached at construction)",
+      "url is passed through to underlying WebSocket"
+    ],
+    "tests": "test_make_nats_sync_injects_auth_token, test_make_nats_sync_calls_token_fn_per_connection, test_make_nats_sync_passes_url",
+    "passes": false
+  },
+  {
+    "id": "5.3",
+    "phase": 5,
+    "step": 3,
+    "category": "client",
+    "title": "Client Unit Tests (100% branch coverage)",
+    "spec": "docs/phase-5-typescript-client.md",
+    "description": "Write bun tests covering every branch in src/index.ts. Use bun --coverage to verify 100% branch coverage.",
+    "verify": [
+      "bun test passes all tests",
+      "bun test --coverage reports 100% branch coverage on src/index.ts"
+    ],
+    "tests": "All branches in src/index.ts covered — see phase-5 spec for full list",
+    "passes": false
+  },
+  {
+    "id": "5.4",
+    "phase": 5,
+    "step": 4,
+    "category": "client",
+    "title": "Client Integration Test",
+    "spec": "docs/phase-5-typescript-client.md",
+    "description": "Integration test: makeNatsSync pointing at running Rust server. Verify todomvc example syncs end-to-end.",
+    "verify": [
+      "todomvc example loads without console errors with makeNatsSync",
+      "LiveStore devtools shows synced state",
+      "mutations committed via makeNatsSync appear in server logs"
+    ],
+    "tests": "test_integration_make_nats_sync_full_sync (requires task up)",
+    "passes": false
+  },
+  {
+    "id": "6.1",
+    "phase": 6,
+    "step": 1,
+    "category": "live-push",
+    "title": "NATS Ordered Push Consumer per Client",
+    "spec": "docs/phase-6-live-push.md",
+    "description": "In nats.rs, live_subscribe(js, store_id, from_seq) creates a persistent ordered push consumer and returns a tokio::sync::mpsc::Receiver<LiveStoreEvent>. Consumer is named per-client to survive reconnects.",
+    "verify": [
+      "subscribing to a store with 0 prior events returns a receiver that yields new events as they are published",
+      "subscribing with from_seq=N yields only events after N"
+    ],
+    "tests": "test_live_subscribe_receives_new_events, test_live_subscribe_from_cursor",
+    "passes": false
+  },
+  {
+    "id": "6.2",
+    "phase": 6,
+    "step": 2,
+    "category": "live-push",
+    "title": "Live Pull Handler",
+    "spec": "docs/phase-6-live-push.md",
+    "description": "When Pull request has live=true, after sending historical Chunk + End, start live_subscribe and forward new events as additional Chunk frames. Each live event is its own Chunk with batch=[event].",
+    "verify": [
+      "Pull with live=true sends historical events then continues streaming",
+      "new events published to NATS appear as Chunk frames to subscribed client within 500ms",
+      "Pull with live=false sends historical events then End (no live streaming)"
+    ],
+    "tests": "test_live_pull_receives_new_events, test_static_pull_ends_after_history, test_live_pull_latency_under_500ms",
+    "passes": false
+  },
+  {
+    "id": "6.3",
+    "phase": 6,
+    "step": 3,
+    "category": "live-push",
+    "title": "Interrupt Handling for Live Pull",
+    "spec": "docs/phase-6-live-push.md",
+    "description": "When Interrupt { requestId } is received for an active live Pull, cancel the NATS consumer and stop forwarding. Clean up the mpsc channel. No response frame is sent.",
+    "verify": [
+      "sending Interrupt stops live event delivery",
+      "no further Chunk frames arrive after Interrupt",
+      "NATS consumer is deleted after Interrupt",
+      "connection remains open after Interrupt"
+    ],
+    "tests": "test_interrupt_cancels_live_pull, test_connection_open_after_interrupt, test_nats_consumer_cleaned_up_after_interrupt",
+    "passes": false
+  },
+  {
+    "id": "6.4",
+    "phase": 6,
+    "step": 4,
+    "category": "live-push",
+    "title": "Backpressure & Slow Client Protection",
+    "spec": "docs/phase-6-live-push.md",
+    "description": "Bounded MPSC channel (capacity 100) between NATS consumer and WS sender. If channel is full (client not reading), drop messages and increment a counter. After 10 consecutive drops, disconnect the client cleanly.",
+    "verify": [
+      "a client that stops reading is disconnected after 10 dropped messages",
+      "fast clients are never disconnected",
+      "disconnection is a clean WS close frame, not a panic"
+    ],
+    "tests": "test_slow_client_disconnected_after_drops, test_fast_client_not_disconnected, test_disconnect_is_clean_close",
+    "passes": false
+  },
+  {
+    "id": "6.5",
+    "phase": 6,
+    "step": 5,
+    "category": "live-push",
+    "title": "Load Test: 100-Client Fanout",
+    "spec": "docs/phase-6-live-push.md",
+    "description": "Load test: 100 WS clients subscribed to same storeId. One publisher pushes 1 event. Measure p99 delivery latency. Target: p99 < 500ms.",
+    "verify": [
+      "all 100 clients receive the event",
+      "p99 delivery latency < 500ms",
+      "no consumer leaks after all clients disconnect"
+    ],
+    "tests": "test_100_client_fanout_p99_under_500ms, test_no_consumer_leaks_after_disconnect",
+    "passes": false
+  }
+]
