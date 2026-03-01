@@ -200,4 +200,17 @@ task down                       # Clean up afterwards
 
 - Never commit with failing tests or lint errors.
 - Never commit generated files (`dist/`, `target/`, `lcov.info`).
-- Commit messages should reference the phase and step being implemented, e.g. `phase-1: add health endpoint (step 1.3)`.
+- All commit messages must follow **Conventional Commits**:
+
+  ```
+  <type>(scope): <short description>
+
+  step: N.X
+  ```
+
+  Valid types: `feat`, `fix`, `test`, `refactor`, `chore`, `docs`.
+
+  Examples:
+  - `feat(server): add health endpoint` (footer: `step: 1.3`)
+  - `test(server): add ping/pong round-trip test` (footer: `step: 2.1`)
+  - `chore(server): update Cargo.toml dependencies` (footer: `step: 3.0`)
