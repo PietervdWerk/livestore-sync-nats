@@ -1,0 +1,31 @@
+# Rust
+target/
+Cargo.lock
+
+# Coverage
+lcov.info
+*.profraw
+*.profdata
+coverage/
+
+# TypeScript / Bun
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment
+.env
+.env.local
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo

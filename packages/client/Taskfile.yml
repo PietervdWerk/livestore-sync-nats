@@ -1,0 +1,72 @@
+version: "3"
+
+# packages/client/Taskfile.yml — TypeScript client package tasks.
+# Run from the repo root via `task client:<name>` or directly with `task <name>` inside ./packages/client.
+
+tasks:
+  # ─── Dependencies ─────────────────────────────────────────────────────────
+
+  install:
+    desc: "Install npm dependencies"
+    cmd: bun install
+
+  # ─── Build ────────────────────────────────────────────────────────────────
+
+  build:
+    desc: "Build ESM output and type declarations"
+    cmd: bun run build
+
+  build:watch:
+    desc: "Rebuild on file changes"
+    cmd: bun run build --watch
+
+  # ─── Lint / Format / Typecheck ────────────────────────────────────────────
+
+  lint:
+    desc: "Type-check with tsc (strict mode)"
+    cmd: bun run typecheck
+
+  fmt:
+    desc: "Format source with Biome (or prettier if configured)"
+    cmd: bun run fmt
+
+  fmt:check:
+    desc: "Check formatting without modifying files (CI mode)"
+    cmd: bun run fmt:check
+
+  # ─── Test ─────────────────────────────────────────────────────────────────
+
+  test:
+    desc: "Run all tests (unit + integration if INTEGRATION=true)"
+    cmd: bun test
+
+  test:unit:
+    desc: "Run unit tests only (no running server required)"
+    cmd: bun test tests/unit
+
+  test:integration:
+    desc: "Run integration tests (requires docker compose up)"
+    env:
+      INTEGRATION: "true"
+    cmd: bun test tests/integration
+
+  test:single:
+    desc: "Run a single test file (usage: task test:single FILE=tests/unit/make-nats-sync.test.ts)"
+    vars:
+      FILE: '{{.FILE}}'
+    cmd: bun test {{.FILE}}
+
+  # ─── Coverage ─────────────────────────────────────────────────────────────
+
+  coverage:
+    desc: "Generate branch coverage report"
+    cmd: bun test --coverage
+
+  # ─── CI ───────────────────────────────────────────────────────────────────
+
+  ci:
+    desc: "Full CI pipeline for the client: typecheck + test + coverage"
+    cmds:
+      - task: lint
+      - task: test:unit
+      - task: coverage

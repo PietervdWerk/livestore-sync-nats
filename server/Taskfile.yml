@@ -1,0 +1,121 @@
+version: "3"
+
+# server/Taskfile.yml — Rust binary tasks.
+# Run from the repo root via `task server:<name>` or directly with `task <name>` inside ./server.
+
+tasks:
+  # ─── Dependencies ─────────────────────────────────────────────────────────
+
+  deps:
+    desc: "Ensure Rust toolchain components are installed"
+    cmd: rustup component add clippy rustfmt llvm-tools-preview
+
+  # ─── Build ────────────────────────────────────────────────────────────────
+
+  build:
+    desc: "Compile the server (debug)"
+    cmd: cargo build
+
+  build:release:
+    desc: "Compile the server (release)"
+    cmd: cargo build --release
+
+  build:check:
+    desc: "Type-check without producing a binary (fast)"
+    cmd: cargo check
+
+  watch:
+    desc: "Rebuild on file changes (requires cargo-watch)"
+    cmd: cargo watch -x check -x test
+
+  # ─── Lint / Format ────────────────────────────────────────────────────────
+
+  lint:
+    desc: "Run clippy with -D warnings (zero warnings policy)"
+    cmd: cargo clippy -- -D warnings
+
+  lint:fix:
+    desc: "Run clippy and auto-apply fixes"
+    cmd: cargo clippy --fix -- -D warnings
+
+  fmt:
+    desc: "Format all Rust source with rustfmt"
+    cmd: cargo fmt
+
+  fmt:check:
+    desc: "Check formatting without modifying files (CI mode)"
+    cmd: cargo fmt --check
+
+  # ─── Test ─────────────────────────────────────────────────────────────────
+
+  test:
+    desc: "Run all tests (unit + integration) via cargo-nextest"
+    cmd: cargo nextest run
+
+  test:unit:
+    desc: "Run unit tests only (no I/O, no Docker required)"
+    cmd: cargo nextest run --lib
+
+  test:integration:
+    desc: "Run integration tests (requires Docker — NATS spun up via testcontainers)"
+    cmd: cargo nextest run --features integration --test-threads 4
+
+  test:load:
+    desc: "Run load/stress tests"
+    cmd: cargo nextest run --test load -- --nocapture
+
+  test:doc:
+    desc: "Run doc tests"
+    cmd: cargo test --doc
+
+  test:single:
+    desc: "Run a single test by name (usage: task test:single NAME=test_health_returns_200)"
+    vars:
+      NAME: '{{.NAME}}'
+    cmd: cargo nextest run --filter-expr "test({{.NAME}})"
+
+  # ─── Coverage ─────────────────────────────────────────────────────────────
+
+  coverage:
+    desc: "Generate line + branch coverage report (HTML + summary)"
+    cmd: cargo llvm-cov nextest --html --open
+
+  coverage:ci:
+    desc: "Generate coverage in CI (lcov format, no browser open)"
+    cmd: cargo llvm-cov nextest --lcov --output-path lcov.info
+
+  coverage:check:
+    desc: "Fail if line coverage drops below 100% on new files"
+    cmd: cargo llvm-cov nextest --fail-under-lines 100
+
+  # ─── Benchmarks ───────────────────────────────────────────────────────────
+
+  bench:
+    desc: "Run all criterion benchmarks"
+    cmd: cargo criterion
+
+  bench:single:
+    desc: "Run a single benchmark (usage: task bench:single NAME=bench_push_single_event_throughput)"
+    vars:
+      NAME: '{{.NAME}}'
+    cmd: cargo criterion --bench {{.NAME}}
+
+  # ─── Docker ───────────────────────────────────────────────────────────────
+
+  docker:build:
+    desc: "Build the server Docker image"
+    cmd: docker build -t livestore-sync-nats-server .
+
+  docker:build:release:
+    desc: "Build the server Docker image (release mode)"
+    cmd: docker build --build-arg PROFILE=release -t livestore-sync-nats-server:release .
+
+  # ─── CI ───────────────────────────────────────────────────────────────────
+
+  ci:
+    desc: "Full CI pipeline for the server: fmt check + lint + test + coverage"
+    cmds:
+      - task: fmt:check
+      - task: lint
+      - task: test
+      - task: coverage:ci

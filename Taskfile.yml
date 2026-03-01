@@ -1,0 +1,169 @@
+version: "3"
+
+# Root Taskfile — orchestrates across all sub-projects.
+# Run `task --list` to see all available tasks.
+
+includes:
+  server:
+    taskfile: ./server/Taskfile.yml
+    dir: ./server
+    optional: true
+  client:
+    taskfile: ./packages/client/Taskfile.yml
+    dir: ./packages/client
+    optional: true
+
+tasks:
+  # ─── Setup ────────────────────────────────────────────────────────────────
+
+  setup:
+    desc: "Bootstrap the full dev environment (run once after clone)"
+    cmds:
+      - rustup default stable
+      - rustup component add clippy rustfmt llvm-tools-preview
+      - task: server:deps
+      - task: client:install
+
+  # ─── Build ────────────────────────────────────────────────────────────────
+
+  build:
+    desc: "Build all sub-projects"
+    cmds:
+      - task: server:build
+      - task: client:build
+
+  build:release:
+    desc: "Build all sub-projects in release mode"
+    cmds:
+      - task: server:build:release
+      - task: client:build
+
+  # ─── Lint / Format ────────────────────────────────────────────────────────
+
+  lint:
+    desc: "Lint all sub-projects (clippy + bun typecheck)"
+    cmds:
+      - task: server:lint
+      - task: client:lint
+
+  fmt:
+    desc: "Format all source code"
+    cmds:
+      - task: server:fmt
+      - task: client:fmt
+
+  fmt:check:
+    desc: "Check formatting without modifying files (CI mode)"
+    cmds:
+      - task: server:fmt:check
+      - task: client:fmt:check
+
+  # ─── Test ─────────────────────────────────────────────────────────────────
+
+  test:
+    desc: "Run all unit and integration tests across all sub-projects"
+    cmds:
+      - task: server:test
+      - task: client:test
+
+  test:unit:
+    desc: "Run only unit tests (no I/O, no Docker required)"
+    cmds:
+      - task: server:test:unit
+      - task: client:test:unit
+
+  test:integration:
+    desc: "Run integration tests (requires Docker for NATS via testcontainers)"
+    cmds:
+      - task: server:test:integration
+      - task: client:test:integration
+
+  test:load:
+    desc: "Run load/stress tests"
+    cmds:
+      - task: server:test:load
+
+  # ─── Coverage ─────────────────────────────────────────────────────────────
+
+  coverage:
+    desc: "Generate coverage reports for all sub-projects"
+    cmds:
+      - task: server:coverage
+      - task: client:coverage
+
+  # ─── Benchmarks ───────────────────────────────────────────────────────────
+
+  bench:
+    desc: "Run all benchmarks"
+    cmds:
+      - task: server:bench
+
+  # ─── Docker ───────────────────────────────────────────────────────────────
+
+  up:
+    desc: "Start the full stack (NATS + Rust server) via Docker Compose"
+    cmd: docker compose up --build -d
+
+  up:logs:
+    desc: "Start the full stack and follow logs"
+    cmd: docker compose up --build
+
+  down:
+    desc: "Stop and remove all Docker Compose containers"
+    cmd: docker compose down
+
+  ps:
+    desc: "Show status of Docker Compose services"
+    cmd: docker compose ps
+
+  logs:
+    desc: "Tail logs from all Docker Compose services"
+    cmd: docker compose logs -f
+
+  logs:server:
+    desc: "Tail logs from the Rust server container"
+    cmd: docker compose logs -f server
+
+  # ─── Dev utilities ────────────────────────────────────────────────────────
+
+  health:
+    desc: "Check health of the running server"
+    cmd: curl -sf http://localhost:3000/health | jq .
+
+  nats:status:
+    desc: "Check NATS JetStream status"
+    cmd: curl -sf http://localhost:8222/jsz | jq .
+
+  nats:streams:
+    desc: "List all NATS JetStream streams"
+    cmd: curl -sf "http://localhost:8222/jsz?streams=1" | jq .streams
+
+  jwt:dev:
+    desc: "Generate a dev JWT signed with 'dev-secret-change-me' (valid 1h)"
+    cmd: jwt encode --secret dev-secret-change-me --exp '+1h' '{}'
+
+  ws:connect:
+    desc: "Open a raw WebSocket connection to the server (usage: task ws:connect STORE=my-store JWT=<token>)"
+    vars:
+      STORE: '{{.STORE | default "test"}}'
+      JWT: '{{.JWT | default ""}}'
+    cmd: |
+      PAYLOAD=$(python3 -c "import urllib.parse,json; print(urllib.parse.quote(json.dumps({'authToken': '{{.JWT}}'})))")
+      websocat "ws://localhost:3000?storeId={{.STORE}}&transport=ws&payload=${PAYLOAD}"
+
+  # ─── CI ───────────────────────────────────────────────────────────────────
+
+  ci:
+    desc: "Full CI pipeline: fmt check + lint + test + coverage"
+    cmds:
+      - task: fmt:check
+      - task: lint
+      - task: test
+      - task: coverage
+
+  ci:fast:
+    desc: "Fast CI: fmt check + lint + unit tests only"
+    cmds:
+      - task: fmt:check
+      - task: lint
+      - task: test:unit

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.15.1/.schema/devbox.schema.json",
+  "packages": [
+    "rustup@1.28.2",
+    "cargo-llvm-cov@0.8.3",
+    "cargo-nextest@0.9.129",
+    "cargo-criterion@1.1.0",
+    "cargo-watch@8.5.3",
+    "bun@1.3.9",
+    "docker@29.2.1",
+    "docker-compose@5.0.2",
+    "websocat@1.14.0",
+    "jwt-cli@6.2.0",
+    "go-task@3.48.0"
+  ],
+  "shell": {
+    "init_hook": [
+      "rustup default stable 2>/dev/null || true",
+      "rustup component add clippy rustfmt llvm-tools-preview 2>/dev/null || true"
+    ],
+    "scripts": {
+      "setup": "rustup default stable && rustup component add clippy rustfmt llvm-tools-preview"
+    }
+  }
+}
