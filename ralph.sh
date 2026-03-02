@@ -28,7 +28,7 @@ set -euo pipefail
 
 MAX_ITERATIONS=50
 PROGRESS_FILE="progress.md"
-COMPLETION_SIGIL="<promise>COMPLETE</promise>"
+COMPLETION_SIGIL="<promise>ALL_STEPS_AND_PHASES_COMPLETE</promise>"
 BLOCKED_SIGIL="<promise>BLOCKED:"
 MODEL=""
 
@@ -159,7 +159,7 @@ Append one short entry:
 ## Completion and blocking
 
 If ALL tasks in prd.json have "passes": true AND `task ci` passes clean:
-Output exactly: <promise>COMPLETE</promise>
+Output exactly: <promise>ALL_STEPS_AND_PHASES_COMPLETE</promise>
 
 If you are blocked by something requiring human input (missing secret, broken external service, unresolvable spec ambiguity):
 Output exactly: <promise>BLOCKED: <one sentence explanation></promise>
